@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html>
+	<head>
+		<meta charset="UTF-8" />
+		<title>ChatGPT Electron</title>
+		<style>
+body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding: 18px; }
+h1 { font-size: 20px; margin-bottom: 12px; }
+.row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.presets { max-width: 600px; margin-top: 12px; }
+.preset { display:flex; gap:8px; align-items:center; padding:8px; border:1px solid #ddd; border-radius:6px; margin-bottom:8px; }
+.preset textarea { width:100%; height:56px; resize:vertical; }
+button { padding:6px 10px; border-radius:6px; }
+input[type="text"] { padding:6px; border-radius:6px; width:360px; }
+		</style>
+	</head>
+	<body>
+		<h1>ChatGPT Electron — Presets & Send</h1>
+
+		<div class="row">
+			<button id="openChat">Open Chat in App</button>
+			<button id="testSend">Send test message</button>
+			<span id="status" style="margin-left:8px;color:gray"></span>
+		</div>
+
+		<div style="margin-top:16px;">
+			<h3>Create new preset</h3>
+			<div class="row">
+				<input id="presetName" placeholder="Preset name (e.g. summarize)" />
+				<button id="addPreset">Add</button>
+			</div>
+			<div style="margin-top:8px;">
+				<textarea id="presetText" placeholder="Write the prompt here..." style="width:600px; height:80px;"></textarea>
+			</div>
+		</div>
+
+		<div class="presets">
+			<h3>Saved presets</h3>
+			<div id="presetList"></div>
+		</div>
+
+		<script>
+			const statusEl = document.getElementById('status');
+
+			function setStatus(text, timeout = 3000) {
+				statusEl.innerText = text || '';
+				if (timeout && text) setTimeout(() => { statusEl.innerText = ''; }, timeout);
+			}
+
+			// localStorage key
+			const KEY = 'chatgpt_electron_presets_v1';
+
+			function loadPresets() {
+				try {
+					const raw = localStorage.getItem(KEY);
+					if (!raw) return [];
+					return JSON.parse(raw);
+				} catch (e) {
+					return [];
+				}
+			}
+
+			function savePresets(presets) {
+				localStorage.setItem(KEY, JSON.stringify(presets));
+			}
+
+			function renderPresets() {
+				const container = document.getElementById('presetList');
+				container.innerHTML = '';
+				const presets = loadPresets();
+				if (!presets.length) {
+					container.innerHTML = '<div style="color:#666">No presets yet.</div>';
+					return;
+				}
+				presets.forEach((p, idx) => {
+					const div = document.createElement('div');
+					div.className = 'preset';
+					const txt = document.createElement('textarea');
+					txt.value = p.text;
+					txt.addEventListener('change', (e) => {
+						const arr = loadPresets();
+						arr[idx].text = e.target.value;
+						savePresets(arr);
+						setStatus('Preset updated');
+					});
+					const info = document.createElement('div');
+					info.style.flex = '0 0 140px';
+					info.innerHTML = `<div style="font-weight:600">${p.name}</div>
+						<div style="margin-top:6px; display:flex; gap:6px;">
+							<button class="sendBtn">Send</button>
+							<button class="openBtn">Open</button>
+							<button class="delBtn">Delete</button>
+						</div>`;
+					div.appendChild(txt);
+					div.appendChild(info);
+
+					// handlers
+					div.querySelector('.sendBtn').addEventListener('click', async () => {
+						setStatus('Sending...');
+						try {
+							const res = await window.electronAPI.sendPrompt(txt.value);
+							if (res && res.ok) {
+								setStatus('Sent (method: ' + (res.method || 'unknown') + ')', 4000);
+							} else {
+								setStatus('Send failed: ' + (res && res.error ? res.error : 'unknown'));
+							}
+						} catch (e) {
+							console.error(e);
+							setStatus('Error sending prompt: ' + (e && e.message ? e.message : e));
+						}
+					});
+
+					div.querySelector('.openBtn').addEventListener('click', async () => {
+						await window.electronAPI.openChat();
+						setStatus('Chat opened');
+					});
+
+					div.querySelector('.delBtn').addEventListener('click', () => {
+						const arr = loadPresets();
+						arr.splice(idx, 1);
+						savePresets(arr);
+						renderPresets();
+						setStatus('Deleted');
+					});
+
+					container.appendChild(div);
+				});
+			}
+
+			document.getElementById('addPreset').addEventListener('click', () => {
+				const name = document.getElementById('presetName').value.trim() || 'preset';
+				const text = document.getElementById('presetText').value.trim();
+				if (!text) { setStatus('Preset text empty'); return; }
+				const arr = loadPresets();
+				arr.push({ name, text });
+				savePresets(arr);
+				renderPresets();
+				setStatus('Preset saved');
+				document.getElementById('presetName').value = '';
+				document.getElementById('presetText').value = '';
+			});
+
+			document.getElementById('openChat').addEventListener('click', async () => {
+				await window.electronAPI.openChat();
+				setStatus('Chat opened');
+			});
+
+			document.getElementById('testSend').addEventListener('click', async () => {
+				const test = 'Hello from Electron test message — please ignore.';
+				setStatus('Sending test...');
+				try {
+					const res = await window.electronAPI.sendPrompt(test);
+					if (res && res.ok) setStatus('Test sent (method: ' + (res.method || 'unknown') + ')', 4000);
+					else setStatus('Test send failed');
+				} catch (e) {
+					console.error(e);
+					setStatus('Error: ' + e.message);
+				}
+			});
+
+			// initial render
+			renderPresets();
+		</script>
+	</body>
+</html>
+
